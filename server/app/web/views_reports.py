@@ -558,6 +558,10 @@ REPORT_CATALOG = [
      "iso":None,
      "summary":"Who's filing the most tickets in the period. Surfaces hot spots — chronic problem users or systemic issues.",
      "preview":"/reports/library/top-reporters", "csv":"/reports/library/top-reporters.csv"},
+    {"group":"Tickets & service desk", "key":"tickets-by-client", "title":"Tickets by client",
+     "iso":None,
+     "summary":"Per client (reporter's email domain): tickets raised and tickets closed in the period, plus the live open backlog. The monthly client-review view.",
+     "preview":"/reports/library/clients", "csv":"/reports/library/clients.csv"},
 
     # ---------- Problems ----------
     {"group":"Problems & root cause", "key":"problems", "title":"Problem records",
@@ -693,6 +697,66 @@ def reports_iso27001_redirect():
     """Old URL — kept so previously-shared links still work."""
     from fastapi.responses import RedirectResponse
     return RedirectResponse("/reports/library", status_code=301)
+
+
+# --------- Tickets by client ---------
+
+def _client_window(date_from: str | None, date_to: str | None):
+    """Window for the clients report: inclusive of the whole 'to' day (IST)."""
+    df = _parse_date(date_from, default_days_ago=30)
+    dt = _parse_date(date_to)
+    if dt is not None:
+        dt = dt + timedelta(days=1)   # _parse_date gives start-of-day; make the end inclusive
+    return df, dt
+
+
+@router.get("/reports/library/clients", response_class=HTMLResponse)
+def report_clients(
+    request: Request,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    user: User = Depends(require_staff),
+    db: Session = Depends(get_db),
+):
+    df, dt = _client_window(date_from, date_to)
+    rows = reporting.tickets_by_client(db, user.tenant_id, date_from=df, date_to=dt)
+    totals = {
+        "raised": sum(r["raised"] for r in rows),
+        "closed": sum(r["closed"] for r in rows),
+        "open":   sum(r["open"] for r in rows),
+    }
+    totals["closure_pct"] = round(100.0 * totals["closed"] / totals["raised"]) if totals["raised"] else None
+    chart_rows = [(r["client"], r["raised"]) for r in rows if r["raised"]][:12]
+    return templates.TemplateResponse(
+        request=request, name="report_clients.html",
+        context=_ctx(user, db,
+            title="Tickets by client",
+            rows=rows, totals=totals,
+            chart_raised=charts.bars_h(chart_rows, width=560, label_w=200) if chart_rows else "",
+            **_common_filter_ctx(date_from, date_to),
+            csv_url=f"/reports/library/clients.csv?date_from={date_from or ''}&date_to={date_to or ''}",
+        ),
+    )
+
+
+@router.get("/reports/library/clients.csv")
+def report_clients_csv(
+    date_from: str | None = None,
+    date_to: str | None = None,
+    user: User = Depends(require_staff),
+    db: Session = Depends(get_db),
+):
+    df, dt = _client_window(date_from, date_to)
+    rows = reporting.tickets_by_client(db, user.tenant_id, date_from=df, date_to=dt)
+    def gen():
+        for r in rows:
+            yield [r["client"], r["domain"], r["raised"], r["closed"], r["open"],
+                   ("" if r["closure_pct"] is None else r["closure_pct"])]
+    return _stream_csv(
+        gen(),
+        ["client", "email_domain", "raised_in_period", "closed_in_period", "open_now", "closure_pct"],
+        filename=f"octoassist-tickets-by-client-{datetime.now(IST):%Y%m%d}.csv",
+    )
 
 
 # --------- A.5.24-A.5.26: Incidents ---------
