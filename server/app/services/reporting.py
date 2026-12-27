@@ -138,6 +138,42 @@ def tickets_by_client(db: Session, tenant_id: int, *,
     return rows
 
 
+def client_monthly_trend(db: Session, tenant_id: int, *, months: int = 6) -> dict:
+    """Raised vs closed per calendar month (IST) for the last `months` months,
+    all clients combined. Returns {"labels": [...], "raised": [...], "closed": [...]}."""
+    ist = timezone(timedelta(hours=5, minutes=30))
+    today = datetime.now(ist).date().replace(day=1)
+    firsts: list[date] = []
+    y, m = today.year, today.month
+    for _ in range(months):
+        firsts.append(date(y, m, 1))
+        m -= 1
+        if m == 0:
+            y, m = y - 1, 12
+    firsts.reverse()
+    start = datetime(firsts[0].year, firsts[0].month, 1, tzinfo=ist)
+
+    def _per_month(col, *extra):
+        q = (db.query(func.date_trunc("month", func.timezone("Asia/Kolkata", col)).label("mo"),
+                      func.count(Ticket.id))
+               .filter(Ticket.tenant_id == tenant_id, col >= start, *extra)
+               .group_by("mo"))
+        out: dict[tuple[int, int], int] = {}
+        for mo, c in q.all():
+            if mo is not None:
+                out[(mo.year, mo.month)] = int(c)
+        return out
+
+    raised = _per_month(Ticket.created_at)
+    closed = _per_month(Ticket.closed_at, Ticket.status == TicketStatus.closed,
+                        Ticket.closed_at.isnot(None))
+    return {
+        "labels": [d.strftime("%b %y") for d in firsts],
+        "raised": [raised.get((d.year, d.month), 0) for d in firsts],
+        "closed": [closed.get((d.year, d.month), 0) for d in firsts],
+    }
+
+
 # ----------  KPI summary ----------
 
 def kpi_summary(db: Session, tenant_id: int, *, days: int = 30, priority: str | None = None, category_id: int | None = None) -> dict:

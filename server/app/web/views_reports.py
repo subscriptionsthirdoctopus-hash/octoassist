@@ -699,6 +699,46 @@ def reports_iso27001_redirect():
     return RedirectResponse("/reports/library", status_code=301)
 
 
+# --------- Client dashboard ---------
+
+@router.get("/reports/clients", response_class=HTMLResponse)
+def dashboard_clients(
+    request: Request,
+    days: int = 30,
+    user: User = Depends(require_staff),
+    db: Session = Depends(get_db),
+):
+    """Per-client dashboard: raised vs closed, open backlog and monthly trend.
+    Client = requester's email domain (see reporting.tickets_by_client)."""
+    if days not in (30, 90, 180, 365):
+        days = 30
+    df = datetime.now(timezone.utc) - timedelta(days=days)
+    rows = reporting.tickets_by_client(db, user.tenant_id, date_from=df, date_to=None)
+    totals = {
+        "raised": sum(r["raised"] for r in rows),
+        "closed": sum(r["closed"] for r in rows),
+        "open":   sum(r["open"] for r in rows),
+        "clients": sum(1 for r in rows if r["raised"] or r["open"]),
+    }
+    totals["closure_pct"] = round(100.0 * totals["closed"] / totals["raised"]) if totals["raised"] else 0
+    active = [r for r in rows if r["raised"] or r["closed"]][:10]
+    grouped = [(r["client"], [r["raised"], r["closed"]]) for r in active]
+    backlog = [(r["client"], r["open"]) for r in rows if r["open"]]
+    trend = reporting.client_monthly_trend(db, user.tenant_id, months=12 if days >= 180 else 6)
+    return templates.TemplateResponse(
+        request=request, name="dashboard_clients.html",
+        context=_ctx(user, db,
+            days=days, rows=rows, totals=totals,
+            chart_raised_closed=charts.bars_grouped_h(grouped, ["Raised", "Closed"], width=620, label_w=200),
+            chart_backlog=charts.donut(backlog, size=210),
+            chart_trend=charts.line_multi(trend["labels"],
+                                          [("Raised", trend["raised"]), ("Closed", trend["closed"])],
+                                          height=230),
+            trend_months=len(trend["labels"]),
+        ),
+    )
+
+
 # --------- Tickets by client ---------
 
 def _client_window(date_from: str | None, date_to: str | None):

@@ -212,6 +212,152 @@ def bars_h(
             f'{"".join(rows)}</svg>')
 
 
+# ----------  Grouped horizontal bars ----------
+
+def bars_grouped_h(
+    data: list[tuple[str, list[int]]],
+    series: list[str],
+    *,
+    width: int = 560,
+    label_w: int = 200,
+    bar_height: int = 11,
+    gap: int = 3,
+    colors: list[str] | None = None,
+) -> str:
+    """Horizontal grouped bars — one group per label, one bar per series.
+
+    `data = [(label, [v_series0, v_series1, ...]), ...]`, `series` names the
+    bars in order. Same layout conventions as bars_h (label column, tracks,
+    inline value, currentColor text) plus a legend row on top.
+    """
+    if not data or not series:
+        return ('<div class="chart-empty" style="color:var(--text-3);'
+                'font-size:13px;padding:24px;">No data</div>')
+    colors = colors or [TEAL, GREEN, AMBER, PURPLE, RED]
+    n = len(series)
+    group_h = n * bar_height + (n - 1) * gap
+    row_pitch = group_h + 14
+    legend_h = 24
+    height = len(data) * row_pitch + legend_h + 4
+    max_val = max((v for _, vals in data for v in vals), default=0) or 1
+    VALUE_COL_W = 44
+    bar_x = label_w + 12
+    bar_max = max(60, width - label_w - VALUE_COL_W - 24)
+
+    def _truncate(text: str) -> str:
+        max_chars = max(8, int(label_w / 6.5))
+        t = str(text or "")
+        return t if len(t) <= max_chars else t[: max_chars - 1].rstrip() + "…"
+
+    out: list[str] = []
+    lx = 0
+    for j, name in enumerate(series):
+        out.append(
+            f'<rect x="{lx}" y="4" width="10" height="10" rx="2" fill="{colors[j % len(colors)]}"/>'
+            f'<text x="{lx + 14}" y="13" font-size="11.5" fill="currentColor" fill-opacity="0.8">{escape(name)}</text>'
+        )
+        lx += 14 + int(len(name) * 6.5) + 18
+
+    for i, (label, vals) in enumerate(data):
+        y0 = legend_h + i * row_pitch
+        out.append(
+            f'<text x="0" y="{y0 + group_h / 2 + 4:.1f}" font-size="12.5" font-weight="500" fill="currentColor">'
+            f'<title>{escape(str(label))}</title>{escape(_truncate(label))}</text>'
+        )
+        for j in range(n):
+            v = int(vals[j]) if j < len(vals) else 0
+            y = y0 + j * (bar_height + gap)
+            w = max((v / max_val) * bar_max, 3.0)
+            out.append(
+                f'<rect x="{bar_x}" y="{y}" width="{bar_max:.1f}" height="{bar_height}" rx="2" '
+                f'fill="currentColor" fill-opacity="0.08"/>'
+                f'<rect x="{bar_x}" y="{y}" width="{w:.1f}" height="{bar_height}" rx="2" '
+                f'fill="{colors[j % len(colors)]}"><title>{escape(str(label))} — {escape(series[j])}: {v}</title></rect>'
+                f'<text x="{bar_x + w + 6:.1f}" y="{y + bar_height - 2}" font-size="10.5" '
+                f'fill="currentColor" font-weight="700">{v}</text>'
+            )
+    return (f'<svg class="chart-bars" viewBox="0 0 {width} {height}" '
+            f'width="100%" preserveAspectRatio="xMinYMin meet">{"".join(out)}</svg>')
+
+
+# ----------  Multi-series line ----------
+
+def line_multi(
+    labels: list[str],
+    series: list[tuple[str, list[float]]],
+    *,
+    width: int = 720,
+    height: int = 220,
+    colors: list[str] | None = None,
+) -> str:
+    """Several lines on one plot. `labels` are the shared x categories,
+    `series = [(name, [v per label]), ...]`. Legend top-right."""
+    if not labels or not series:
+        return f'<div class="chart-empty" style="color:{SLATE};font-size:13px;padding:24px;">No data</div>'
+    colors = colors or [TEAL, GREEN, AMBER, PURPLE, RED]
+    pad_l, pad_r, pad_t, pad_b = 38, 8, 26, 28
+    plot_w = width - pad_l - pad_r
+    plot_h = height - pad_t - pad_b
+    n = len(labels)
+    max_v = max((v for _, vals in series for v in vals), default=0) or 1
+
+    parts: list[str] = []
+    for frac in (0, 0.25, 0.5, 0.75, 1.0):
+        y = pad_t + (1 - frac) * plot_h
+        parts.append(
+            f'<line x1="{pad_l}" y1="{y:.1f}" x2="{pad_l + plot_w}" y2="{y:.1f}" '
+            f'stroke="currentColor" stroke-opacity="0.12" stroke-width="1"/>'
+            f'<text x="{pad_l - 4}" y="{y + 3:.1f}" font-size="10" fill="currentColor" '
+            f'fill-opacity="0.6" text-anchor="end">{int(round(max_v * frac))}</text>'
+        )
+
+    def _x(i: int) -> float:
+        return pad_l + (i / max(1, n - 1)) * plot_w
+
+    for j, (name, vals) in enumerate(series):
+        color = colors[j % len(colors)]
+        pts = [(_x(i), pad_t + (1 - (float(vals[i]) / max_v)) * plot_h, labels[i], vals[i])
+               for i in range(min(n, len(vals)))]
+        if not pts:
+            continue
+        poly = " ".join(f"{x:.1f},{y:.1f}" for x, y, _, _ in pts)
+        parts.append(
+            f'<polyline points="{poly}" fill="none" stroke="{color}" stroke-width="2" '
+            f'stroke-linejoin="round" stroke-linecap="round"/>'
+        )
+        parts.extend(
+            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="3" fill="{color}"><title>{escape(str(lbl))} — {escape(name)}: {int(v)}</title></circle>'
+            for x, y, lbl, v in pts
+        )
+
+    # legend, top-right
+    lx = width - pad_r
+    for j in reversed(range(len(series))):
+        name = series[j][0]
+        tw = int(len(name) * 6.5)
+        lx -= tw + 16
+        parts.append(
+            f'<rect x="{lx}" y="4" width="10" height="10" rx="2" fill="{colors[j % len(colors)]}"/>'
+            f'<text x="{lx + 14}" y="13" font-size="11.5" fill="currentColor" fill-opacity="0.8">{escape(name)}</text>'
+        )
+        lx -= 12
+
+    step = max(1, (n + 7) // 8)
+    for i in range(0, n, step):
+        parts.append(
+            f'<text x="{_x(i):.1f}" y="{pad_t + plot_h + 16}" font-size="10" fill="currentColor" '
+            f'fill-opacity="0.6" text-anchor="middle">{escape(str(labels[i]))}</text>'
+        )
+    if (n - 1) % step:
+        parts.append(
+            f'<text x="{_x(n - 1):.1f}" y="{pad_t + plot_h + 16}" font-size="10" fill="currentColor" '
+            f'fill-opacity="0.6" text-anchor="middle">{escape(str(labels[-1]))}</text>'
+        )
+
+    return (f'<svg class="chart-line" viewBox="0 0 {width} {height}" width="100%" '
+            f'preserveAspectRatio="xMinYMin meet">{"".join(parts)}</svg>')
+
+
 # ----------  Time-series line ----------
 
 def line_series(

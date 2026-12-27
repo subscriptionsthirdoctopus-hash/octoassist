@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}Client Dashboard — OctoAssist{% endblock %}
+{% block content %}
+
+<style>
+  table.data td.num, table.data th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  table.data tr.total td { font-weight:700; border-top:2px solid var(--line); }
+  .dom { font-family:var(--font-mono); font-size:12px; color:var(--text-3); }
+  .pct-bar { display:inline-block; width:90px; height:6px; border-radius:3px; background:rgba(148,163,184,.25); vertical-align:middle; margin-right:8px; overflow:hidden; }
+  .pct-bar > span { display:block; height:100%; background:var(--green); }
+</style>
+
+<section class="page-head">
+  <div class="row-between">
+    <div>
+      <h1>Client Dashboard</h1>
+      <p class="meta">Tickets raised and closed per client · last {{ days }} days · <a href="/reports">← Dashboard</a> · <a href="/reports/library/clients">Detailed report &amp; CSV</a></p>
+    </div>
+    <div class="actions">
+      <a class="button {% if days == 30 %}primary{% endif %}" href="?days=30">30d</a>
+      <a class="button {% if days == 90 %}primary{% endif %}" href="?days=90">90d</a>
+      <a class="button {% if days == 180 %}primary{% endif %}" href="?days=180">6m</a>
+      <a class="button {% if days == 365 %}primary{% endif %}" href="?days=365">1y</a>
+    </div>
+  </div>
+</section>
+
+<section class="kpi-grid">
+  <div class="kpi-card">
+    <p class="kpi-label">Active clients</p>
+    <p class="kpi-value">{{ totals.clients }}</p>
+    <p class="kpi-sub">with tickets raised or open</p>
+  </div>
+  <div class="kpi-card">
+    <p class="kpi-label">Raised (last {{ days }}d)</p>
+    <p class="kpi-value">{{ totals.raised }}</p>
+    <p class="kpi-sub">tickets logged, all clients</p>
+  </div>
+  <div class="kpi-card">
+    <p class="kpi-label">Closed (last {{ days }}d)</p>
+    <p class="kpi-value">{{ totals.closed }}</p>
+    <p class="kpi-sub">closed tickets only</p>
+  </div>
+  <div class="kpi-card">
+    <p class="kpi-label">Closure rate</p>
+    <p class="kpi-value">{{ totals.closure_pct }}<span class="kpi-unit">%</span></p>
+    <p class="kpi-sub">closed ÷ raised in the period</p>
+  </div>
+  <div class="kpi-card">
+    <p class="kpi-label">Open backlog</p>
+    <p class="kpi-value">{{ totals.open }}</p>
+    <p class="kpi-sub">not closed or cancelled, all time</p>
+  </div>
+</section>
+
+<section class="report-row two-col-charts">
+  <div class="report-card">
+    <h3>Raised vs closed per client — last {{ days }} days</h3>
+    {{ chart_raised_closed|safe }}
+  </div>
+  <div class="report-card">
+    <h3>Open backlog by client</h3>
+    {{ chart_backlog|safe }}
+  </div>
+</section>
+
+<section class="report-row">
+  <div class="report-card">
+    <h3>Monthly trend — raised vs closed, last {{ trend_months }} months (all clients)</h3>
+    {{ chart_trend|safe }}
+  </div>
+</section>
+
+<section class="report-row">
+  <div class="report-card">
+    <h3>Per client</h3>
+    <table class="data">
+      <thead>
+        <tr>
+          <th>Client</th>
+          <th class="num">Raised</th>
+          <th class="num">Closed</th>
+          <th>Closure</th>
+          <th class="num">Open now</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td>{{ r.client }}{% if r.domain and r.client != r.domain %} <span class="dom">{{ r.domain }}</span>{% endif %}</td>
+          <td class="num">{{ r.raised }}</td>
+          <td class="num">{{ r.closed }}</td>
+          <td>{% if r.closure_pct is none %}<span class="meta">—</span>{% else %}<span class="pct-bar"><span style="width:{{ [r.closure_pct, 100]|min }}%"></span></span>{{ r.closure_pct }}%{% endif %}</td>
+          <td class="num">{{ r.open }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="meta" style="padding:24px;text-align:center;">No tickets yet.</td></tr>
+        {% endfor %}
+        {% if rows %}
+        <tr class="total">
+          <td>All clients</td>
+          <td class="num">{{ totals.raised }}</td>
+          <td class="num">{{ totals.closed }}</td>
+          <td>{{ totals.closure_pct }}%</td>
+          <td class="num">{{ totals.open }}</td>
+        </tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</section>
+{% endblock %}
