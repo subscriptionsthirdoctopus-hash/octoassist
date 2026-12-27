@@ -62,6 +62,82 @@ def _resolution_ts():
     return func.coalesce(Ticket.resolved_at, Ticket.closed_at)
 
 
+# ----------  Tickets per client ----------
+
+# A deployment holds exactly one tenant (docs/ARCHITECTURE.md), so "client"
+# cannot come from the tenants table. The reporter's email domain is the one
+# attribute every ticket carries that identifies the company it was raised for:
+# TEMA staff file from @temaindia.com, Third Octopus staff from
+# @thirdoctopus.com, and so on. Friendly names for the domains we know; any
+# other domain is shown as-is so a new client appears the day its first ticket
+# is logged, with no code change.
+CLIENT_LABELS: dict[str, str] = {
+    "temaindia.com":    "TEMA India",
+    "thirdoctopus.com": "Third Octopus",
+}
+
+
+def client_label(domain: str | None) -> str:
+    d = (domain or "").strip().lower()
+    if not d:
+        return "(no email domain)"
+    return CLIENT_LABELS.get(d, d)
+
+
+def _client_expr():
+    """SQL expression for the reporter's email domain, lower-cased."""
+    return func.lower(func.split_part(User.email, "@", 2))
+
+
+def tickets_by_client(db: Session, tenant_id: int, *,
+                      date_from: datetime | None = None,
+                      date_to: datetime | None = None) -> list[dict]:
+    """Per client (reporter email domain): tickets raised in the window, tickets
+    closed in the window, and tickets still open right now (all-time).
+
+    raised  : created_at within [date_from, date_to)
+    closed  : status == closed and closed_at within [date_from, date_to)
+              (same population rule as _closed_population above)
+    open    : status not in (closed, cancelled), regardless of window — the
+              live backlog for that client.
+    """
+    client = _client_expr()
+
+    def _window(q, col):
+        if date_from is not None:
+            q = q.filter(col >= date_from)
+        if date_to is not None:
+            q = q.filter(col < date_to)
+        return q
+
+    base = (db.query(client.label("client"), func.count(Ticket.id))
+              .join(User, User.id == Ticket.reporter_id)
+              .filter(Ticket.tenant_id == tenant_id)
+              .group_by(client))
+
+    raised = dict(_window(base, Ticket.created_at).all())
+    closed = dict(_window(base.filter(Ticket.status == TicketStatus.closed,
+                                      Ticket.closed_at.isnot(None)),
+                          Ticket.closed_at).all())
+    open_now = dict(base.filter(Ticket.status.notin_(
+        [TicketStatus.closed, TicketStatus.cancelled])).all())
+
+    rows = []
+    for dom in set(raised) | set(closed) | set(open_now):
+        r = int(raised.get(dom, 0) or 0)
+        c = int(closed.get(dom, 0) or 0)
+        rows.append({
+            "domain": dom or "",
+            "client": client_label(dom),
+            "raised": r,
+            "closed": c,
+            "open": int(open_now.get(dom, 0) or 0),
+            "closure_pct": (round(100.0 * c / r) if r else None),
+        })
+    rows.sort(key=lambda x: (-x["raised"], -x["open"], x["client"].lower()))
+    return rows
+
+
 # ----------  KPI summary ----------
 
 def kpi_summary(db: Session, tenant_id: int, *, days: int = 30, priority: str | None = None, category_id: int | None = None) -> dict:

@@ -13,6 +13,7 @@ ERROR_MARKERS = ("Internal Server Error", "Traceback (most recent call last)")
 
 STATIC_PAGES = [
     "/reports", "/reports/library", "/reports/sla", "/reports/tickets", "/reports/assets", "/reports/changes",
+    "/reports/library/clients", "/reports/library/clients.csv",
     "/tickets", "/tickets/new",
     "/problems", "/changes", "/kb",
     "/assets", "/software", "/software/deploy", "/subscriptions",

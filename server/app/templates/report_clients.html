@@ -1,0 +1,89 @@
+{% extends "base.html" %}
+{% from "_icons.html" import icon %}
+{% block title %}{{ title }} — Reports{% endblock %}
+{% block content %}
+
+<style>
+  .rpt-head { background:linear-gradient(135deg, #eff6ff 0%, #f0f9ff 100%); border:1px solid var(--accent-border); border-left:4px solid var(--accent); border-radius:var(--r-md); padding:14px 18px; margin-bottom:16px; }
+  .rpt-head h1 { margin:0 0 4px; font-size:20px; color:#1e3a8a; background:none; -webkit-text-fill-color:#1e3a8a; }
+  .rpt-head .sub { color:#1e3a8a; opacity:.85; font-size:12.5px; margin:0; }
+  .client-kpis { display:grid; grid-template-columns:repeat(auto-fit, minmax(160px, 1fr)); gap:12px; margin:0 0 16px; }
+  .client-kpis .k { background:var(--surface); border:1px solid var(--line); border-radius:var(--r-md); padding:14px 16px; }
+  .client-kpis .k .lbl { font-size:11.5px; color:var(--text-3); text-transform:uppercase; letter-spacing:.4px; }
+  .client-kpis .k .val { font-size:26px; font-weight:700; color:var(--text-1); margin-top:4px; }
+  table.data td.num, table.data th.num { text-align:right; font-variant-numeric:tabular-nums; }
+  table.data tr.total td { font-weight:700; border-top:2px solid var(--line); }
+  .dom { font-family:var(--font-mono); font-size:12px; color:var(--text-3); }
+</style>
+
+<section class="rpt-head">
+  <p style="margin:0 0 4px;"><a href="/reports/library" style="color:var(--accent); font-size:12px;">← Reports</a> · <a href="/reports" style="color:var(--accent); font-size:12px;">Dashboard</a></p>
+  <h1>{{ title }}</h1>
+  <p class="sub">Each client is identified by the requester's email domain. <strong>Raised</strong> and <strong>Closed</strong> count tickets inside the selected period; <strong>Open now</strong> is that client's live backlog regardless of period.</p>
+</section>
+
+<form method="get" class="filters">
+  <label>From <span class="meta" style="font-weight:400;text-transform:none;letter-spacing:0;">(YYYY-MM-DD)</span>
+    <input type="date" name="date_from" value="{{ date_from }}">
+  </label>
+  <label>To <span class="meta" style="font-weight:400;text-transform:none;letter-spacing:0;">(YYYY-MM-DD)</span>
+    <input type="date" name="date_to" value="{{ date_to }}">
+  </label>
+  <button type="submit" class="primary">Apply</button>
+  <a href="{{ csv_url }}" class="button" style="background:var(--green); border-color:var(--green); color:white;">{{ icon("download", 13) }} Download CSV</a>
+</form>
+
+<section class="client-kpis">
+  <div class="k"><div class="lbl">Clients</div><div class="val">{{ rows|length }}</div></div>
+  <div class="k"><div class="lbl">Raised in period</div><div class="val">{{ totals.raised }}</div></div>
+  <div class="k"><div class="lbl">Closed in period</div><div class="val">{{ totals.closed }}</div></div>
+  <div class="k"><div class="lbl">Open now</div><div class="val">{{ totals.open }}</div></div>
+</section>
+
+<section class="report-row">
+  <div class="report-card">
+    <table class="data">
+      <thead>
+        <tr>
+          <th>Client</th>
+          <th class="num">Raised</th>
+          <th class="num">Closed</th>
+          <th class="num">Closure %</th>
+          <th class="num">Open now</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for r in rows %}
+        <tr>
+          <td>{{ r.client }}{% if r.domain and r.client != r.domain %} <span class="dom">{{ r.domain }}</span>{% endif %}</td>
+          <td class="num">{{ r.raised }}</td>
+          <td class="num">{{ r.closed }}</td>
+          <td class="num">{% if r.closure_pct is none %}—{% else %}{{ r.closure_pct }}%{% endif %}</td>
+          <td class="num">{{ r.open }}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="5" class="meta" style="padding:24px;text-align:center;">No tickets in this period.</td></tr>
+        {% endfor %}
+        {% if rows %}
+        <tr class="total">
+          <td>All clients</td>
+          <td class="num">{{ totals.raised }}</td>
+          <td class="num">{{ totals.closed }}</td>
+          <td class="num">{% if totals.closure_pct is none %}—{% else %}{{ totals.closure_pct }}%{% endif %}</td>
+          <td class="num">{{ totals.open }}</td>
+        </tr>
+        {% endif %}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+{% if chart_raised %}
+<section class="report-row">
+  <div class="report-card">
+    <h3>Tickets raised per client — {{ date_from }} to {{ date_to }}</h3>
+    {{ chart_raised|safe }}
+  </div>
+</section>
+{% endif %}
+{% endblock %}
